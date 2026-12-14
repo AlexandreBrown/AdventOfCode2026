@@ -45,10 +45,11 @@ class WorkshopEnv:
         self.device = torch.device(device)
         with torch.device(self.device):
             self.nb_expand = nb_expand
-            self.nb_levels = self.nb_expand + 1
+            # Count T's blueprint, each expansion, and the final mundane tile.
+            self.nb_levels = self.nb_expand + 2
             self.room_size = 5
             self.max_grid_size = self.room_size**self.nb_levels
-            exponents = torch.arange(self.nb_expand, -1, -1, dtype=torch.long)
+            exponents = torch.arange(self.nb_levels - 1, -1, -1, dtype=torch.long)
             self.powers = (self.room_size**exponents).unsqueeze(1)
             self.agent_pos = None
             self.step_count = 0
@@ -172,49 +173,76 @@ class WorkshopEnv:
     def get_room_id_from_name(self, name: str) -> int:
         return self.rooms_map[name].id
 
-    def initialize_agent_pos(self) -> tuple[torch.Tensor, torch.Tensor]:
+    def compute_new_starting_agent_pos(self) -> tuple[torch.Tensor, torch.Tensor]:
         """
-        Using coordinates system similar to Google Earth hierarchical tiling where dim 0 is the zoom level and dim 1 is the (row,col) coord inside that zoom level.
-        So each coord is relative to the current zoom level :
+        Pick a starting tile by zooming in along the workshop's left edge.
+
+        Think of clicking through zoom levels in Google Earth. Open T's map first.
+        Click a room to see what's inside it. If the next map still shows room names, click another room.
+        Once you see walls and floors, our last click picks the tile where the agent starts.
+
+        With zero recursive expansions, it takes two clicks, example :
+
+          Level 0: T's blueprint                Level 1: inside room 9
+          [9] 2  t  t  9                         #  #  .  #  #
+           2  9  2  9  t                         #  #  #  .  #
+           T  T  t  2  T                        [.] .  #  .  .
+           t  t  t  2  9                         #  .  #  #  #
+           9  9  t  9  t                         #  #  .  #  #
+          (0, 0) picks room 9     -- zoom -->   (2, 0) picks its doorway
+
+        So we store the grid as a set of local coordinates where each local coord is a (row,col) coord inside a zoom_level.
+        So final tensor is of shape (nb_levels, 2) ex:
+        [
+            [0,0], # zoom level 0 , row 0 col 0
+            [2,0]  # zoom level 1 , row 2 col 0
+        ]
+
+        Problem says we need to start on the workshop's left edge (stay in column 0 at every zoom).
+        We pick a random row along that edge in each blueprint, then use the left doorway when you reach the final level map.
+        """
+        agent_pos = torch.zeros(
+            (self.nb_levels, 2), dtype=torch.long, device=self.device
+        )
+        agent_pos[:-1, 0] = self._sample_left_edge_blueprint_rows()
+        agent_pos[-1, 0], current_mundane_room_id = self._pick_free_entrance(agent_pos)
+        return agent_pos, current_mundane_room_id
+
+    def _sample_left_edge_blueprint_rows(self):
+        """
+        We can randomly pick all left edge rows in one shot because until we are at the mundane tile,
+        all tiles have same the dimension and every row INDEX is a valid choice.
         Ex:
-        zoom level 0  |  zoom level 1     | zoom level 2
-            1               2                   1
+        t....
+        2....
+        T....
+        t....
 
-        | 0   | 1 x |=>|0 |1 |2 x |3|
-        | 2   | 3   |           |--------> | 0 | 1 x | 2 | 3 |
+        We can randomly pick any row index from this blueprint regardless of previous zoom level blueprint.
 
-        In the AoC case we have nb_expand + 1 zoom levels (+1 because 0 expand still means a 5x5 grid).
-        So final Tensor is of shape (nb_expand+1, 2)
-        Initially we spawn at one of the open entrance on first col (open = instance[i] == True).
-        We randomly pick a row to zoom in (eg: in previous example, we'd pick between cells 0 and 2 from zoom level 1),
-            column is always 0 for reset.
-            then we zoom in one level and again randomly pick a row at col=0 (essentially zooming randomly towards left).
+        So here we return a random row index for nb_levels -1 entries (because last level is the mundane tile in which we can't pick the row in advance since we must only pick a free entrance for this one).
         """
-        agent_pos = torch.zeros((self.nb_levels, 2), dtype=torch.long)
+        return torch.randint(
+            low=0, high=self.room_size, size=(self.nb_levels - 1,), device=self.device
+        )
 
-        curr_room_id = self.init_room_id
-        reset_col_idx = 0  # The problem states we can only spawn from column 0
+    def _get_mundane_room_id(self, pos: torch.Tensor) -> torch.Tensor:
+        """
+        Follow the blueprint coordinates from T to the mundane room.
+        Each step we look at the recursive blueprint of a room and then we pick the entry at the (row,col) currently stored for this zoom level in pos.
+        So we are essentially starting from T and zooming to the stored (row,col) pos for that init zoom level 0, then at zoom level 1 we zoom into (row,col) stored for level 1, etc.
+        The last pair in pos picks a tile inside that room instance so we stop just before picking the (row,col) in that actual room instance (because we only want the room id of the last/mundane room).
+        """
+        room_id = self.init_room_id
+        for row, col in pos[:-1]:
+            room_id = self.rooms_recursive_blueprints[room_id, row, col]
+        return room_id
 
-        # Move from coarse to fine zoom levels
-        for level in range(self.nb_levels):
-            open_rows = torch.nonzero(
-                self.rooms_instance[curr_room_id, :, reset_col_idx]
-            ).squeeze(1)
-
-            rand_idx = torch.randint(low=0, high=open_rows.shape[0], size=(1,)).item()
-            chosen_row = open_rows[rand_idx]
-
-            agent_pos[level, 0] = chosen_row
-            agent_pos[level, 1] = reset_col_idx
-
-            # For the current room, we spawn at (chosen_row, reset_col_idx)
-            # now look what room that would expand and set it as our current room id
-            if level < self.nb_expand:
-                curr_room_id = self.rooms_recursive_blueprints[
-                    curr_room_id, chosen_row, reset_col_idx
-                ]
-
-        return agent_pos, curr_room_id
+    def _pick_free_entrance(self, agent_pos: torch.Tensor):
+        current_room_id = self._get_mundane_room_id(agent_pos)
+        open_rows = self.rooms_instance[current_room_id, :, 0].nonzero().squeeze(1)
+        entrance_idx = torch.randint(open_rows.numel(), (), device=self.device)
+        return open_rows[entrance_idx], current_room_id
 
     def set_seed(self, seed: int):
         torch.manual_seed(seed)
@@ -226,7 +254,9 @@ class WorkshopEnv:
             self.set_seed(seed)
 
         with torch.device(self.device):
-            self.agent_pos, self.current_room_id = self.initialize_agent_pos()
+            self.agent_pos, self.current_mundane_room_id = (
+                self.compute_new_starting_agent_pos()
+            )
             self.step_count = 0
             obs = self._get_obs()
             info = {}
@@ -237,7 +267,7 @@ class WorkshopEnv:
         return TensorDict(
             {
                 "agent_pos": self.agent_pos.clone(),
-                "local_room": self.rooms_instance[self.current_room_id].clone(),
+                "local_room": self.rooms_instance[self.current_mundane_room_id].clone(),
             },
             device=self.device,
         )
@@ -247,16 +277,18 @@ class WorkshopEnv:
             self.step_count += 1
 
             old_pos = self.agent_pos
-            old_global_col = self.convert_agent_pos_to_global_pos()[1]
+            old_global_col = self.convert_agent_pos_to_global_pos(self.agent_pos)[1]
 
             delta = self.action_deltas[action]  # (2,) : (d_row, d_col)
 
-            self.agent_pos = self.compute_new_agent_pos(delta)
+            self.agent_pos, self.current_mundane_room_id = (
+                self._compute_next_agent_pos_and_room_id(delta)
+            )
             last_column = self.room_size - 1
             terminated = bool(torch.all(self.agent_pos[:, 1] == last_column))
             truncated = self.step_count >= self.max_step
 
-            new_global_col = self.convert_agent_pos_to_global_pos()[1]
+            new_global_col = self.convert_agent_pos_to_global_pos(self.agent_pos)[1]
             hit_wall = torch.equal(old_pos, self.agent_pos)
             progress = (new_global_col - old_global_col).float()
             reward = progress + self.step_penalty
@@ -276,9 +308,15 @@ class WorkshopEnv:
             device=self.device,
         )
 
-    def compute_new_agent_pos(self, delta: torch.Tensor) -> torch.Tensor:
-        new_pos = self.agent_pos
-        global_pos = self.convert_agent_pos_to_global_pos()
+    def compute_next_agent_pos(self, delta: torch.Tensor) -> torch.Tensor:
+        """Return the position after an attempted move without updating the agent."""
+        next_pos, _ = self._compute_next_agent_pos_and_room_id(delta)
+        return next_pos
+
+    def _compute_next_agent_pos_and_room_id(
+        self, delta: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        global_pos = self.convert_agent_pos_to_global_pos(self.agent_pos)
 
         advanced_global_pos = global_pos + delta
 
@@ -287,30 +325,23 @@ class WorkshopEnv:
         ).all()
         if is_new_pos_within_bounds:
             next_pos = self.compute_local_pos_from_global_pos(advanced_global_pos)
+            next_mundane_room_id = self._get_mundane_room_id(next_pos)
+            next_mundane_room_agent_row, next_mundane_room_agent_col = next_pos[-1]
+            is_new_position_a_free_space = self.rooms_instance[
+                next_mundane_room_id,
+                next_mundane_room_agent_row,
+                next_mundane_room_agent_col,
+            ]
+            if is_new_position_a_free_space:
+                return next_pos, next_mundane_room_id
 
-            room_id = self.init_room_id
-            is_walkable = True
-            for level in range(self.nb_levels):
-                level_row, level_column = next_pos[level, 0], next_pos[level, 1]
-                if not self.rooms_instance[room_id, level_row, level_column]:
-                    is_walkable = False
-                    break
-                if level < self.nb_expand:
-                    room_id = self.rooms_recursive_blueprints[
-                        room_id, level_row, level_column
-                    ]
+        return self.agent_pos, self.current_mundane_room_id
 
-            if is_walkable:
-                new_pos = next_pos
-                self.current_room_id = room_id
-
-        return new_pos
-
-    def convert_agent_pos_to_global_pos(self) -> torch.Tensor:
+    def convert_agent_pos_to_global_pos(self, agent_pos: torch.Tensor) -> torch.Tensor:
         """
         Converts hierarchical local coord to the global coord (global_row, global_col) in the fully expanded grid
         """
-        return (self.agent_pos * self.powers).sum(dim=0)
+        return (agent_pos * self.powers).sum(dim=0)
 
     def compute_local_pos_from_global_pos(
         self, global_pos: torch.Tensor
@@ -322,19 +353,39 @@ def run_tests():
     env = WorkshopEnv(nb_expand=0, device=torch.device("cpu"))
     td = env.reset(seed=42)
 
-    # agent spawning checks
-    assert td["obs"]["agent_pos"].tolist() == [[2, 0]]
-    assert env.current_room_id == env.rooms_map["T"].id
+    # The T blueprint selects a room, then the final pair selects its doorway.
+    entrance_pos = td["obs"]["agent_pos"]
+    assert entrance_pos.shape == (2, 2)
+    assert entrance_pos[:, 1].tolist() == [0, 0]
+    assert entrance_pos[-1].tolist() == [2, 0]
+    assert env.max_grid_size == 25
+    entrance_room = env.rooms_recursive_blueprints[
+        env.init_room_id, entrance_pos[0, 0], 0
+    ]
+    assert env.current_mundane_room_id == entrance_room
 
     # Bump into top wall at (1, 0)
     td = env.step(torch.tensor(0))
     assert bool(td["info"]["hit_wall"]) is True
-    assert td["obs"]["agent_pos"].tolist() == [[2, 0]]
+    assert torch.equal(td["obs"]["agent_pos"], entrance_pos)
+
+    # Preview crossing from room 9 to room 2, then take the same step.
+    start_pos = env.compute_local_pos_from_global_pos(torch.tensor([2, 4]))
+    env.agent_pos = start_pos
+    env.current_mundane_room_id = env.rooms_map["9"].id
+    next_pos = env.compute_next_agent_pos(torch.tensor([0, 1]))
+    assert env.convert_agent_pos_to_global_pos(next_pos).tolist() == [2, 5]
+    assert env.convert_agent_pos_to_global_pos(env.agent_pos).tolist() == [2, 4]
+    assert env.current_mundane_room_id == env.rooms_map["9"].id
+    td = env.step(torch.tensor(1))
+    assert torch.equal(td["obs"]["agent_pos"], next_pos)
+    assert env.current_mundane_room_id == env.rooms_map["2"].id
 
     # expand 1 test and stuff
     env = WorkshopEnv(nb_expand=1, device=torch.device("cpu"), max_step=500)
     td = env.reset(seed=42)
-    assert td["obs"]["agent_pos"].shape == (2, 2)
+    assert td["obs"]["agent_pos"].shape == (3, 2)
+    assert env.max_grid_size == 125
 
     # random action tests
     for _ in range(200):
@@ -342,12 +393,14 @@ def run_tests():
         td = env.step(action)
         pos = td["obs"]["agent_pos"]
 
-        # Verify agent is always on a walkable tile in both levels
-        outer_room = env.init_room_id
-        inner_room = env.rooms_recursive_blueprints[outer_room, pos[0, 0], pos[0, 1]]
-        assert env.rooms_instance[outer_room, pos[0, 0], pos[0, 1]]
-        assert env.rooms_instance[inner_room, pos[1, 0], pos[1, 1]]
-        assert env.current_room_id == inner_room
+        # Follow both blueprint pairs and check the tile in the selected room.
+        first_row, first_col = pos[0]
+        first_room = env.rooms_recursive_blueprints[
+            env.init_room_id, first_row, first_col
+        ]
+        mundane_room = env.rooms_recursive_blueprints[first_room, pos[1, 0], pos[1, 1]]
+        assert env.rooms_instance[mundane_room, pos[2, 0], pos[2, 1]]
+        assert env.current_mundane_room_id == mundane_room
 
         if td["terminated"] or td["truncated"]:
             td = env.reset()
@@ -355,7 +408,8 @@ def run_tests():
     # expand 8 test (rip RAM ?)
     env = WorkshopEnv(nb_expand=8, device=torch.device("cpu"), max_step=10_000)
     td = env.reset(seed=42)
-    assert td["obs"]["agent_pos"].shape == (9, 2)
+    assert td["obs"]["agent_pos"].shape == (10, 2)
+    assert env.max_grid_size == 9_765_625
     for _ in range(200):
         action = torch.randint(0, 4, ())
         td = env.step(action)
