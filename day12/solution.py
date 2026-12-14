@@ -1,4 +1,6 @@
 import random
+from pathlib import Path
+
 import numpy as np
 import torch
 from tensordict import TensorDict
@@ -8,25 +10,33 @@ class Room:
     def __init__(self, name: str, raw_recursive_blueprint: str, raw_instance: str):
         self.name = name
         self.id = -1
-        self.recursive_blueprint = "".join(raw_recursive_blueprint.split())
+        blueprint_rows = self._parse_square_rows(raw_recursive_blueprint, "blueprint")
+        self.recursive_blueprint = "".join(blueprint_rows)
         self.instance = self._parse_raw_instance(raw_instance)
+        if len(blueprint_rows) != self.instance.shape[0]:
+            raise ValueError(
+                f'Room "{self.name}" must use the same size for both grids'
+            )
+
+    def _parse_square_rows(self, raw_grid: str, grid_name: str) -> list[str]:
+        rows = ["".join(line.split()) for line in raw_grid.strip().splitlines()]
+        if not rows or any(len(row) != len(rows) for row in rows):
+            raise ValueError(
+                f'Room "{self.name}" must have a nonempty square {grid_name}'
+            )
+        return rows
 
     def _parse_raw_instance(self, raw_instance: str) -> torch.Tensor:
-        print(f"parsing room {self.name}'s instance...")
+        rows = self._parse_square_rows(raw_instance, "mundane grid")
         instance_values = []
-        for raw_instance_value in "".join(raw_instance.split()):
-            if raw_instance_value == "#":
-                instance_values.append(0)
-            elif raw_instance_value == ".":
-                instance_values.append(1)
-            else:
-                raise ValueError(
-                    f"Unknown raw instance value '{raw_instance_value}', from raw instance: {raw_instance}"
-                )
-
-        parsed_instance = torch.tensor(instance_values, dtype=torch.bool).reshape(5, 5)
-        print(f"parsed instance : \n{parsed_instance}")
-        return parsed_instance
+        for tile in "".join(rows):
+            if tile not in "#.":
+                raise ValueError(f'Room "{self.name}" has an unknown tile {tile!r}')
+            instance_values.append(tile == ".")
+        room_size = len(rows)
+        return torch.tensor(instance_values, dtype=torch.bool).reshape(
+            room_size, room_size
+        )
 
 
 class WorkshopEnv:
@@ -34,23 +44,21 @@ class WorkshopEnv:
         self,
         nb_expand: int = 8,
         device: torch.device | None = None,
-        max_step: int = 100_000_000,
+        max_step: int | None = 100_000_000,
         step_penalty: float = -0.01,
         wall_penalty: float = -0.05,
+        input_path: str | Path = Path(__file__).with_name("small_test_input.txt"),
     ):
         if device is None:
             device = torch.accelerator.current_accelerator(
                 check_available=True
             ) or torch.device("cpu")
         self.device = torch.device(device)
+        self.input_path = Path(input_path)
         with torch.device(self.device):
             self.nb_expand = nb_expand
             # Count T's blueprint, each expansion, and the final mundane tile.
             self.nb_levels = self.nb_expand + 2
-            self.room_size = 5
-            self.max_grid_size = self.room_size**self.nb_levels
-            exponents = torch.arange(self.nb_levels - 1, -1, -1, dtype=torch.long)
-            self.powers = (self.room_size**exponents).unsqueeze(1)
             self.agent_pos = None
             self.step_count = 0
             self.build_workshop()
@@ -69,6 +77,13 @@ class WorkshopEnv:
 
     def build_workshop(self):
         self.rooms_map = self.create_rooms_map()
+        self.room_size = self.rooms_map["T"].instance.shape[0]
+        self.max_grid_size = self.room_size**self.nb_levels
+        if self.max_grid_size > torch.iinfo(torch.long).max:
+            raise ValueError("Expanded workshop is too wide for 64-bit!")
+
+        exponents = torch.arange(self.nb_levels - 1, -1, -1, dtype=torch.long)
+        self.powers = (self.room_size**exponents).unsqueeze(1)
 
         self.rooms_recursive_blueprints = torch.tensor(
             [
@@ -79,96 +94,84 @@ class WorkshopEnv:
                 for room in self.rooms_map.values()
             ],
             dtype=torch.long,
-        ).reshape(
-            len(self.rooms_map.values()), self.room_size, self.room_size
-        )  # (4, 5, 5)
+        ).reshape(len(self.rooms_map), self.room_size, self.room_size)
 
         self.rooms_instance = torch.stack(
             [r.instance for r in self.rooms_map.values()]
-        )  # (4, 5, 5), we index using (room_id, row_id, col_id)
+        )  # We index using (room_id, row, col)
 
         self.rooms_id = torch.tensor(
-            [r.id for r in self.rooms_map.values()], dtype=torch.int8
-        )  # (4,)
+            [r.id for r in self.rooms_map.values()], dtype=torch.long
+        )
 
         self.init_room_id = self.rooms_map["T"].id
 
     def create_rooms_map(self) -> dict[str, Room]:
-        rooms_map = {
-            "T": Room(
-                name="T",
-                raw_recursive_blueprint="""
-                    92tt9
-                    2929t
-                    TTt2T
-                    ttt29
-                    99t9t
-                    """,
-                raw_instance="""
-                    ##.##
-                    ##..#
-                    ..#..
-                    #...#
-                    ##.##
-                    """,
-            ),
-            "t": Room(
-                name="t",
-                raw_recursive_blueprint="""
-                    t9tt9
-                    9t2tt
-                    t9t9t
-                    tt22t
-                    9tt29
-                    """,
-                raw_instance="""
-                    ##.##
-                    ##..#
-                    ..#..
-                    #..##
-                    ##.##
-                    """,
-            ),
-            "9": Room(
-                name="9",
-                raw_recursive_blueprint="""
-                    92229
-                    ttt9t
-                    t2ttt
-                    t9t29
-                    9tt9t
-                    """,
-                raw_instance="""
-                    ##.##
-                    ###.#
-                    ..#..
-                    #.###
-                    ##.##
-                    """,
-            ),
-            "2": Room(
-                name="2",
-                raw_recursive_blueprint="""
-                    92299
-                    222t2
-                    222t2
-                    9t222
-                    29229
-                    """,
-                raw_instance="""
-                    ##.##
-                    #..##
-                    ..#..
-                    ##..#
-                    ##.##
-                    """,
-            ),
-        }
+        rooms_lines = self._read_rooms_lines()
+        rooms_map = self._parse_rooms_map(rooms_lines)
+        self._validate_rooms_map(rooms_map)
+        return rooms_map
 
-        for i, room in enumerate(rooms_map.values()):
-            room.id = i
+    def _read_rooms_lines(self) -> dict[str, list[str]]:
+        room_lines: dict[str, list[str]] = {}
+        current_lines: list[str] | None = None
+        for raw_line in self.input_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            words = line.split()
+            # The room label includes quotes and a trailing colon.
+            if (
+                len(words) == 2
+                and words[0] == "Room"
+                and len(words[1]) == 4
+                and words[1].startswith('"')
+                and words[1].endswith('":')
+            ):
+                name = words[1][1]
+                if name in room_lines:
+                    raise ValueError(f'Duplicate room name "{name}"')
+                current_lines = []
+                room_lines[name] = current_lines
+            elif current_lines is not None:
+                current_lines.append(line)
+            elif line:
+                raise ValueError(f"Expected room definitions in {self.input_path}")
+
+        if not room_lines:
+            raise ValueError(f"Expected room definitions in {self.input_path}")
+
+        return room_lines
+
+    def _parse_rooms_map(self, rooms_lines: dict[str, list[str]]) -> dict:
+        rooms_map: dict[str, Room] = {}
+        for name, lines in rooms_lines.items():
+            body = "\n".join(lines)
+            grids = [grid for grid in body.split("\n\n") if grid.strip()]
+            if len(grids) != 2:
+                raise ValueError(
+                    f'Room "{name}" must have a blueprint and a mundane grid'
+                )
+            blueprint, instance = grids
+            room = Room(name, blueprint, instance)
+            room.id = len(rooms_map)
+            rooms_map[name] = room
+
+        if "T" not in rooms_map:
+            raise ValueError('The workshop needs a starting room named "T"')
 
         return rooms_map
+
+    def _validate_rooms_map(self, rooms_map: dict[str, Room]):
+        expected_grid_shape = rooms_map["T"].instance.shape
+        for room in rooms_map.values():
+            if room.instance.shape != expected_grid_shape:
+                raise ValueError(
+                    f'Room "{room.name}" must use the same grid size as room "T"'
+                )
+            unknown_rooms = set(room.recursive_blueprint).difference(rooms_map)
+            if unknown_rooms:
+                raise ValueError(
+                    f'Room "{room.name}" references unknown rooms: {unknown_rooms}'
+                )
 
     def get_room_id_from_name(self, name: str) -> int:
         return self.rooms_map[name].id
@@ -286,7 +289,10 @@ class WorkshopEnv:
             )
             last_column = self.room_size - 1
             terminated = bool(torch.all(self.agent_pos[:, 1] == last_column))
-            truncated = self.step_count >= self.max_step
+            if self.max_step is None:
+                truncated = False
+            else:
+                truncated = self.step_count >= self.max_step
 
             new_global_col = self.convert_agent_pos_to_global_pos(self.agent_pos)[1]
             hit_wall = torch.equal(old_pos, self.agent_pos)
@@ -413,6 +419,22 @@ def run_tests():
     for _ in range(200):
         action = torch.randint(0, 4, ())
         td = env.step(action)
+
+    # Load the full workshop and check movement using larger room size.
+    env = WorkshopEnv(
+        device=torch.device("cpu"),
+        input_path=Path(__file__).with_name("puzzle_input.txt"),
+    )
+    assert env.rooms_recursive_blueprints.shape == (36, 19, 19)
+    assert env.rooms_instance.shape == (36, 19, 19)
+    assert env.max_grid_size == 19**10
+    td = env.reset(seed=42)
+    entrance = td["obs"]["agent_pos"]
+    assert env.convert_agent_pos_to_global_pos(entrance)[1].item() == 0
+    assert td["obs"]["local_room"][entrance[-1, 0], 0]
+    can_move_right = bool(td["obs"]["local_room"][entrance[-1, 0], 1])
+    td = env.step(torch.tensor(1))
+    assert td["info"]["progress"].item() == int(can_move_right)
 
     print("success!!!")
 
