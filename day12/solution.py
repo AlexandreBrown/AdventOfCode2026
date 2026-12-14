@@ -1,5 +1,6 @@
 import random
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 import torch
@@ -420,27 +421,42 @@ def run_tests():
         action = torch.randint(0, 4, ())
         td = env.step(action)
 
-    # Load the full workshop and check movement using larger room size.
-    env = WorkshopEnv(
-        device=torch.device("cpu"),
-        input_path=Path(__file__).with_name("puzzle_input.txt"),
-    )
-    assert env.rooms_recursive_blueprints.shape == (36, 19, 19)
-    assert env.rooms_instance.shape == (36, 19, 19)
-    assert env.max_grid_size == 19**10
-    td = env.reset(seed=42)
-    entrance = td["obs"]["agent_pos"]
-    assert env.convert_agent_pos_to_global_pos(entrance)[1].item() == 0
-    assert td["obs"]["local_room"][entrance[-1, 0], 0]
-    can_move_right = bool(td["obs"]["local_room"][entrance[-1, 0], 1])
-    td = env.step(torch.tensor(1))
-    assert td["info"]["progress"].item() == int(can_move_right)
+    # Time construction test
+    puzzle_input = Path(__file__).with_name("puzzle_input.txt")
+    devices = [torch.device("cpu")]
+    accelerator = torch.accelerator.current_accelerator(check_available=True)
+    if accelerator is not None:
+        devices.append(accelerator)
+    else:
+        print(
+            "Skipping the GPU test because no accelerator is available (in this economy, this is understandable!)"
+        )
+
+    for device in devices:
+        if device.type != "cpu":
+            torch.accelerator.synchronize(device)
+        start_time = perf_counter()
+        env = WorkshopEnv(device=device, input_path=puzzle_input)
+        if device.type != "cpu":
+            torch.accelerator.synchronize(device)
+        elapsed_ms = (perf_counter() - start_time) * 1_000
+        print(f"Created the 19x19 WorkshopEnv on {device} in {elapsed_ms:.3f} ms")
+
+        assert env.rooms_recursive_blueprints.shape == (36, 19, 19)
+        assert env.rooms_instance.shape == (36, 19, 19)
+        assert env.max_grid_size == 19**10
+        td = env.reset(seed=42)
+        entrance = td["obs"]["agent_pos"]
+        assert env.convert_agent_pos_to_global_pos(entrance)[1].item() == 0
+        assert td["obs"]["local_room"][entrance[-1, 0], 0]
+        can_move_right = bool(td["obs"]["local_room"][entrance[-1, 0], 1])
+        td = env.step(torch.tensor(1, device=device))
+        assert td["info"]["progress"].item() == int(can_move_right)
 
     print("success!!!")
 
 
 def main():
-    print("hello sir")
     run_tests()
 
 
