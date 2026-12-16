@@ -259,15 +259,10 @@ footer { color:var(--muted); font-size:.89rem; padding:.5rem 0; }
 <section id="maze-replay">
   <h2>Recursive options on the full maze</h2>
   <figure id="public-maze-replay" class="full-replay">
-    <video controls playsinline preload="none" poster="day12/artifacts/public-maze.png" aria-label="Full 19¹⁰ × 19¹⁰ maze solution using recursive options">
+    <video controls autoplay muted playsinline poster="day12/artifacts/public-maze.png" aria-label="Full 19¹⁰ × 19¹⁰ maze solution using recursive options">
       <source src="day12/artifacts/public-maze.mp4" type="video/mp4">
     </video>
-    <figcaption>The actual crossing, with the policy’s doorway choices, alternative route costs, and consecutive moves at the start and finish.</figcaption>
-  </figure>
-  <figure id="full-maze-replay" class="full-replay" hidden>
-    <video controls playsinline preload="none" data-local-poster="day12/artifacts/full-maze-cover.png" aria-label="Full maze solution using recursive options" hidden>
-      <source data-local-src="day12/artifacts/full-maze.mp4" type="video/mp4">
-    </video>
+    <figcaption>The local view shows walls, the selected route, and a heatmap of the estimated moves to the active doorway. The overview shows doorway connections and the cost of alternative routes.</figcaption>
   </figure>
 </section>
 
@@ -364,15 +359,6 @@ footer { color:var(--muted); font-size:.89rem; padding:.5rem 0; }
     </div>
   </div>
   <p class="small">Each click supplies a <code>[row, column]</code> pair. Select a floor tile to complete the tensor. With room width <var>b</var> and <var>L</var> levels, the global coordinate is <code>∑ᵢ pᵢ b^(L−1−i)</code> for each axis. A move updates that coordinate, then converts it back to the same base-<var>b</var> pairs.</p>
-  <div id="demo-replay">
-    <h3>Cell-by-cell demo on an original 125 × 125 maze</h3>
-    <figure class="full-replay">
-      <video controls playsinline preload="none" poster="day12/artifacts/demo-replay.png" aria-label="Recursive options crossing a synthetic 125 by 125 maze">
-        <source src="day12/artifacts/demo-replay.mp4" type="video/mp4">
-      </video>
-      <figcaption>The solver crosses the three-level version of the explorer maze in 184 moves.</figcaption>
-    </figure>
-  </div>
 </section>
 
 <section id="neural-input">
@@ -782,10 +768,6 @@ async function startMazeView() {
         const source = video.querySelector("source");
         source.src = source.dataset.localSrc;
         video.hidden = false;
-        if (video.closest("#full-maze-replay")) {
-          document.querySelector("#public-maze-replay").hidden = true;
-          document.querySelector("#full-maze-replay").hidden = false;
-        }
       };
       poster.src = video.dataset.localPoster;
     }
