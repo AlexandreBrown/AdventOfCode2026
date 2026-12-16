@@ -1,10 +1,75 @@
 import torch
 from env import WorkshopEnv
 from pathlib import Path
+from tabular_rl import EpsilonGreedyQLearningAgent
 from time import perf_counter
+
+from batch_env import BatchedWorkshopEnv
+from inspect_recursive_policy import PolicyInspection, SIDES
+from ppo import PPOAgent
+from recursive_options import EAST, WEST, RecursiveOptions
+from tensordict import TensorDict
+
+
+def _test_batched_reset():
+    env = WorkshopEnv(nb_expand=0, device="cpu", max_step=2)
+    batch = BatchedWorkshopEnv(env, 2)
+    td = batch.reset(seed=42)
+    row, _ = env.convert_agent_pos_to_global_pos(td["obs"]["agent_pos"][0]).tolist()
+    env.reset(start_row=row)
+    for action in (1, 0):
+        scalar = env.step(torch.tensor(action))
+        transition = batch.step(torch.tensor([action, 3]))
+        assert bool((scalar == transition[0]).all())
+
+    final_pos = transition["obs"]["agent_pos"].clone()
+    assert transition["truncated"].tolist() == [True, True]
+    reset = batch.reset_done(torch.tensor([True, False]))
+    assert torch.equal(reset["obs"]["agent_pos"][1], final_pos[1])
+    assert torch.equal(transition["obs"]["agent_pos"], final_pos)
+
+
+def _test_ppo_advantages():
+    agent = PPOAgent(max_levels=2, gamma=0.5, gae_lambda=1.0)
+    rollout = TensorDict(
+        {
+            "reward": torch.tensor([[1.0], [2.0], [3.0]]),
+            "value": torch.zeros(3, 1),
+            "next_value": torch.tensor([[4.0], [5.0], [6.0]]),
+            "terminated": torch.tensor([[False], [True], [False]]),
+            "truncated": torch.tensor([[True], [False], [False]]),
+        },
+        batch_size=[3, 1],
+    )
+    expected = torch.tensor([[3.0], [2.0], [6.0]])
+    torch.testing.assert_close(agent._advantages(rollout), expected)
+
+
+def _test_recursive_options():
+    env = WorkshopEnv(nb_expand=1, device="cpu")
+    learner = RecursiveOptions(env)
+    learner.train()
+    assert learner.depth_results[0]["moves"] == 40
+    option = (learner.max_depth, env.init_room_id, WEST, EAST)
+    certificate = learner.certificate(option)
+    assert certificate["moves"] == 222
+    inspection = PolicyInspection(certificate, env.room_size)
+    td = env.reset(start_row=62)
+    env.max_step = None
+    for number, action in enumerate(learner.primitive_actions(option), start=1):
+        inspected = inspection.step(number)
+        assert inspected["direction"] == SIDES[action]
+        assert list(inspected["from"]) == env.convert_agent_pos_to_global_pos(td["obs"]["agent_pos"]).tolist()
+        td = env.step(torch.tensor(action))
+        assert not td["info"]["hit_wall"]
+        assert list(inspected["to"]) == env.convert_agent_pos_to_global_pos(td["obs"]["agent_pos"]).tolist()
+    assert td["terminated"] and env.step_count == 222
 
 
 def run_tests():
+    _test_batched_reset()
+    _test_ppo_advantages()
+    _test_recursive_options()
     env = WorkshopEnv(nb_expand=0, device=torch.device("cpu"))
     td = env.reset(seed=42)
 
@@ -93,6 +158,13 @@ def run_tests():
         assert env.rooms_recursive_blueprints.shape == (36, 19, 19)
         assert env.rooms_instance.shape == (36, 19, 19)
         assert env.max_grid_size == 19**10
+        last_coordinate = env.max_grid_size - 1
+        bottom_right = torch.tensor(
+            [last_coordinate, last_coordinate], device=device
+        )
+        bottom_right_pos = env.compute_local_pos_from_global_pos(bottom_right)
+        last_index = env.max_grid_size**2 - 1
+        assert env.convert_agent_pos_to_global_index(bottom_right_pos) == last_index
         td = env.reset(seed=42)
         entrance = td["obs"]["agent_pos"]
         assert env.convert_agent_pos_to_global_pos(entrance)[1].item() == 0
@@ -100,6 +172,21 @@ def run_tests():
         can_move_right = bool(td["obs"]["local_room"][entrance[-1, 0], 1])
         td = env.step(torch.tensor(1, device=device))
         assert td["info"]["progress"].item() == int(can_move_right)
+
+    agent = EpsilonGreedyQLearningAgent(
+        observation_space=2,
+        action_space=2,
+        device="cpu",
+        exploration_epsilon=0.0,
+        step_size=0.5,
+        gamma=0.9,
+    )
+    for terminated, expected_value in ((False, 3.3), (True, 1.5)):
+        agent.Q.copy_(torch.tensor([[0.0, 2.0], [4.0, 3.0]]))
+        expected_table = agent.Q.clone()
+        expected_table[0, 1] = expected_value
+        agent.update(0, torch.tensor(1), 1, torch.tensor(1.0), terminated)
+        torch.testing.assert_close(agent.Q, expected_table)
 
     print("success!!!")
 

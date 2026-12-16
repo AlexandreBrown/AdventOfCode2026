@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Keep published Day 12 artifacts visible to Git.
+!/day12/artifacts/
+!/day12/artifacts/**
