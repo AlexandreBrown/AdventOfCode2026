@@ -2,7 +2,7 @@
 
 ## Day 12 report
 
-**[Open the interactive report](https://alexandrebrown.github.io/AdventOfCode2026/)** for the methods, benchmark plots, maze explorer, and demo replay. To view it offline, open the [report HTML](day12/report.html) in a browser.
+**[Open the interactive report](https://alexandrebrown.github.io/AdventOfCode2026/)** for the methods, benchmark plots, maze explorer, and demo replay. To view it offline, open the [report HTML](index.html) in a browser.
 
 Run the original demo maze and the tests from the repository root.
 

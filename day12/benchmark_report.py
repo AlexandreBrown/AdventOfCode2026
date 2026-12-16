@@ -549,7 +549,7 @@ def _results(runs):
 
 
 def _publish(tables):
-    path = ROOT / "report.html"
+    path = ROOT.parent / "index.html"
     html = path.read_text(encoding="utf-8")
     for name, body in zip(("checkpoint", "best"), tables, strict=True):
         pattern = rf'(<tbody id="results-{name}"[^>]*>).*?(</tbody>)'
