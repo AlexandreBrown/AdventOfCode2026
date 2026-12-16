@@ -10,7 +10,7 @@
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const demo = {
     size: 5,
-    levels: 3,
+    levels: 8,
     rooms: {
       T: { blueprint: ["ABBXX", "XJTDX", "AUBKA", "XXBXX", "XXBXX"],
            floor: ["##.##", "##.##", ".....", "##.##", "##.##"] },
@@ -30,8 +30,8 @@
            floor: ["##.##", "##.##", ".#...", "#####", "##.##"] },
     }
   };
-  const mazes = typeof mazeBlueprints === "undefined" ? { demo } : mazeBlueprints;
-  const names = { demo: "125 × 125 demo", sample: "125 × 125 sample", full: "19¹⁰ × 19¹⁰ puzzle" };
+  const mazes = { demo, ...(typeof mazeBlueprints === "undefined" ? {} : mazeBlueprints) };
+  const names = { demo: "5⁸ × 5⁸ demo", sample: "125 × 125 sample", full: "19¹⁰ × 19¹⁰ puzzle" };
   for (const key of Object.keys(mazes)) {
     select.add(new Option(names[key], key));
   }

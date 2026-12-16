@@ -197,12 +197,13 @@ def replay_window(env, inspection, first, last):
 
 
 class SocialReplay:
-    def __init__(self, env, inspection, doorway_map, trace, fps):
+    def __init__(self, env, inspection, doorway_map, trace, fps, route_only=False):
         self.env = env
         self.inspection = inspection
         self.policy = inspection.policy
         self.trace = trace
         self.fps = fps
+        self.route_only = route_only
         self.times = [record["cumulative_moves"] for record in trace]
         self.option_paths = [doorway_map.action_path(record) for record in trace]
         comparison = RouteComparison(self.policy, doorway_map)
@@ -215,7 +216,9 @@ class SocialReplay:
         self.local = self.figure.add_axes((0.415, 0.278, 0.48, 0.48))
         self._setup_overview(doorway_map)
         self._setup_local()
-        self.local_values = LocalValueView(self.figure, self.local, env, inspection, len(self.view.rows))
+        self.local_values = LocalValueView(
+            self.figure, self.local, env, inspection, len(self.view.rows), route_only
+        )
         self._setup_text()
         self._setup_fast_forward()
         self.tile_position = None
@@ -223,7 +226,7 @@ class SocialReplay:
 
     def _setup_overview(self, doorway_map):
         side = doorway_map.side
-        corridors = list(doorway_map.corridors())
+        corridors = [] if self.route_only else list(doorway_map.corridors())
         self.overview.set_facecolor("#111e2e")
         borders = [index - 0.5 for index in range(side + 1)]
         self.overview.hlines(borders, -0.5, side - 0.5, linewidth=0.4, color="#294058")
@@ -266,7 +269,7 @@ class SocialReplay:
 
     def _setup_local(self):
         self.view = self.camera.camera((self.policy["entrance_row"], 0))
-        self.tile_image = self.local.imshow(self.view.floor, cmap=ListedColormap([WALL, FLOOR]),
+        self.tile_image = self.local.imshow(self.view.floor & (not self.route_only), cmap=ListedColormap([WALL, FLOOR]),
                                             vmin=0, vmax=1, interpolation="nearest")
         self.trail, = self.local.plot([], [], color="#16878d", lw=3.5, solid_capstyle="round", zorder=3)
         self.agent, = self.local.plot([], [], marker="o", markersize=13, markeredgewidth=1.8,
@@ -275,6 +278,11 @@ class SocialReplay:
                                      color=CHOICE, lw=2.7, shrinkA=0, shrinkB=0, zorder=7)
         self.local.add_patch(self.arrow)
         self._style_axes(self.local, len(self.view.rows))
+        if self.route_only:
+            side = len(self.view.rows)
+            borders = [index - 0.5 for index in range(side + 1)]
+            self.local.hlines(borders, -0.5, side - 0.5, linewidth=0.5, color="#294058")
+            self.local.vlines(borders, -0.5, side - 0.5, linewidth=0.5, color="#294058")
 
     def _style_axes(self, axis, side):
         axis.set(xlim=(-0.5, side - 0.5), ylim=(side - 0.5, -0.5), aspect="equal", xticks=[], yticks=[])
@@ -289,7 +297,8 @@ class SocialReplay:
         label(0.055, 0.838, f"19¹⁰ × 19¹⁰ tiles    /    {method}", color=MUTED, fontsize=15)
         label(0.055, 0.754, "Region doorways", color=TEXT, fontsize=15, fontweight="bold")
         label(0.415, 0.793, "Local view", color=TEXT, fontsize=16, fontweight="bold")
-        label(0.055, 0.379, "Door connections from the saved policy", color=MUTED, fontsize=10)
+        overview_label = "Routes compared by the policy" if self.route_only else "Door connections from the saved policy"
+        label(0.055, 0.379, overview_label, color=MUTED, fontsize=10)
         self.cost_label = label(0.055, 0.349, "ESTIMATED TOTAL CROSSING", color=MUTED, fontsize=10, fontweight="bold")
         self.decision = label(0.055, 0.321, "", color=CHOICE, fontsize=15, fontweight="bold")
         self.decision_cost = label(0.055, 0.294, "", color=CHOICE, fontsize=12)
@@ -372,7 +381,8 @@ class SocialReplay:
         if dx or dy:
             center = int(self.view.rows[side // 2]) + dy, int(self.view.cols[side // 2]) + dx
             self.view = self.camera.camera(center)
-            self.tile_image.set_data(self.view.floor)
+            if not self.route_only:
+                self.tile_image.set_data(self.view.floor)
         xs, ys = zip(*(self.view.project(cell) for cell in trail[-18:]))
         self.trail.set_data(xs, ys)
         self.agent.set_data(xs[-1:], ys[-1:])
@@ -391,7 +401,8 @@ class SocialReplay:
     def _start_tiles(self, position, step):
         if self.tile_position != position:
             self.view = self.camera.camera(position)
-            self.tile_image.set_data(self.view.floor)
+            if not self.route_only:
+                self.tile_image.set_data(self.view.floor)
         trail = [position]
         self._draw_tiles(trail, "", step)
         return trail
@@ -494,6 +505,7 @@ def main():
     parser.add_argument("policy", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--ending", action="store_true", help="Show the final cell-by-cell segment")
+    parser.add_argument("--route-only", action="store_true", help="Show policy paths and costs without publishing floor grids")
     args = parser.parse_args()
     policy = json.loads(args.policy.read_text(encoding="utf-8"))
     if policy["map"] != "full" or policy["expansions"] != 8:
@@ -508,7 +520,7 @@ def main():
         scenes.append((title, caption, moves))
     output = args.output or args.policy.with_name(f"{args.policy.stem}-social.mp4")
     output.parent.mkdir(parents=True, exist_ok=True)
-    replay = SocialReplay(env, inspection, DoorwayMap(env, policy), trace, fps=PLAYBACK_FPS)
+    replay = SocialReplay(env, inspection, DoorwayMap(env, policy), trace, fps=PLAYBACK_FPS, route_only=args.route_only)
     with TemporaryDirectory(dir=output.parent) as directory:
         pending = Path(directory) / output.name
         replay.write(pending, scenes)

@@ -72,14 +72,14 @@ def input_patch(env, encoder, row, col):
     return (col + offset - .5, row + offset - .5), tiles
 
 
-def render(env, episode, agent, method, seed, checkpoint, output):
+def render(env, episode, agent, method, seed, checkpoint, output, route_overview=False):
     base_method = method.removesuffix("-curriculum")
     width, last = env.max_grid_size, episode.result["eval_steps"]
     success = episode.result["reached_exit"]
     side = SIDE[width]
     encoder = getattr(agent, "encoder", None)
     frames = timeline(episode)
-    map_view = MazeMap(env, 17)
+    map_view = MazeMap(env, 13 if route_overview else 17)
     camera, heatmaps = {}, {}
     for step in frames:
         position = episode.position(step)
@@ -99,7 +99,10 @@ def render(env, episode, agent, method, seed, checkpoint, output):
     fig.text(.06, .855, LABELS[method], color=TEXT, size=27, weight="bold")
     overview = fig.add_axes([.055, .27, .33, .51])
     local = fig.add_axes([.42, .27, .32, .51], facecolor=BACKGROUND)
-    panels = [(overview, "Entire maze" if width <= 125 else "Entrance region"), (local, "Local map")]
+    overview_title = "Entire maze" if width <= 125 else "Entrance region"
+    if route_overview:
+        overview_title = "Route overview"
+    panels = [(overview, overview_title), (local, "Local map")]
     if encoder is not None:
         network_view = fig.add_axes([.805, .395, .155, .275], facecolor=BACKGROUND)
         patch_title = "Door chooser input" if base_method == "hrl" else "Agent input patch"
@@ -113,7 +116,8 @@ def render(env, episode, agent, method, seed, checkpoint, output):
     r0 = episode.positions[0][0]
     rows = np.arange(max(0, r0 - 62), min(width, r0 + 63))
     cols = np.arange(min(125, width))
-    overview.imshow(map_view.open_tiles(rows, cols), cmap=ListedColormap(["#172a3d", "#7d98ae"]),
+    layout = np.zeros((len(rows), len(cols))) if route_overview else map_view.open_tiles(rows, cols)
+    overview.imshow(layout, vmin=0, vmax=1, cmap=ListedColormap(["#172a3d", "#7d98ae"]),
                     extent=(-.5, cols[-1]+.5, rows[-1]+.5, rows[0]-.5), interpolation="nearest")
     if width <= 125:
         overview.plot(width-1, r0, marker="D", ms=7, color="#70e3a9")
@@ -220,6 +224,7 @@ def main():
     parser.add_argument("seconds", type=int)
     parser.add_argument("output", type=Path)
     parser.add_argument("--evaluations", type=Path)
+    parser.add_argument("--route-overview", action="store_true", help="Show the route with a cropped local map")
     args = parser.parse_args()
     torch.set_num_threads(1)
     jobs = json.loads((args.sweep / "manifest.json").read_text())["jobs"]
@@ -240,7 +245,7 @@ def main():
     if any(str(episode.result[key] if episode.result[key] is not None else "") != record[key] for key in keys):
         raise ValueError("Replay does not match the saved evaluation")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    render(env, episode, agent, args.method, args.seed, args.seconds, args.output)
+    render(env, episode, agent, args.method, args.seed, args.seconds, args.output, args.route_overview)
     print(f"Verified {args.method} rollout ({record['eval_steps']} moves)")
 
 

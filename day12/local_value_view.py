@@ -14,11 +14,12 @@ OUTLINE = "#14283e"
 
 
 class LocalValueView:
-    def __init__(self, figure, axis, env, inspection, side):
+    def __init__(self, figure, axis, env, inspection, side, route_only=False):
         self.inspection = inspection
         self.policy = inspection.policy
         self.room_size = env.room_size
         self.names = list(env.rooms_map)
+        self.route_only = route_only
         self.routes = {}
         self.current_option = None
         self.option_start_step = 0
@@ -94,10 +95,17 @@ class LocalValueView:
         self.chosen.set_linewidth(4.2 if step - self.option_start_step < 4 else 3.0)
         self.chosen.set_data(*zip(*points))
         self.goal.set_data([points[-1][0]], [points[-1][1]])
-        label = f"Room {self.names[template]}  /  {SIDES[goal].title()} goal"
+        label = f"{SIDES[goal].title()} goal"
+        if not self.route_only:
+            label = f"Room {self.names[template]}  /  {label}"
         if self.values is not None:
             values = self.values[template, goal]
             label += f"  /  {int(values[route[0]])} moves"
+            if self.route_only:
+                selected = np.full_like(values, np.nan)
+                route_rows, route_cols = zip(*route)
+                selected[route_rows, route_cols] = values[route_rows, route_cols]
+                values = selected
             self._draw_field(view, origin, values)
         self.label.set_text(label)
         return points[1] if len(points) > 1 else None

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Day 12 · Learning to cross a recursive maze</title>
+<title>Solved a 19¹⁰ × 19¹⁰ Maze Using Reinforcement Learning</title>
 <style>
 :root { color-scheme:light; --ink:#172e42; --muted:#4d6677; --line:#d5e3eb; --accent:#087259; }
 * { box-sizing:border-box; }
@@ -251,29 +251,24 @@ footer { color:var(--muted); font-size:.89rem; padding:.5rem 0; }
 <main>
 <header>
   <p class="eyebrow">RECURSIVE MAZE · RL EXPERIMENTS</p>
-  <h1>Learning to cross a recursive maze</h1>
+  <h1>Solved a 19¹⁰ × 19¹⁰ Maze Using Reinforcement Learning</h1>
   <p class="lead">We compared maze policies across six sizes and 270 training runs. Recursive options matched the accepted length of <strong>952,603,973,905,150 moves</strong> for <a href="https://adventofcode.com/2026/day/12">Advent of Code 2026 Day 12</a>.</p>
   <nav aria-label="Report sections"><a href="#maze-replay">Maze replay</a><a href="#results">Results</a><a href="#timing">Training time</a><a href="#maze">Environment</a><a href="#methods">Methods and videos</a><a href="#curriculum-comparison">Curriculum</a><a href="#protocol">Protocol</a></nav>
 </header>
 
 <section id="maze-replay">
-  <div id="demo-replay">
-    <h2>Recursive options on a demo maze</h2>
-    <figure class="full-replay">
-      <video controls playsinline preload="none" poster="day12/artifacts/demo-replay.png" aria-label="Recursive options crossing a synthetic 125 by 125 maze">
-        <source src="day12/artifacts/demo-replay.mp4" type="video/mp4">
-      </video>
-      <figcaption>This 125 × 125 maze uses an original layout. The solver crosses it in 184 moves.</figcaption>
-    </figure>
-  </div>
-  <div id="full-maze-replay" hidden>
-    <h2>Recursive options on the full maze</h2>
-    <figure class="full-replay">
-      <video controls playsinline preload="none" data-local-poster="day12/artifacts/full-maze-cover.png" aria-label="Full maze solution using recursive options" hidden>
-        <source data-local-src="day12/artifacts/full-maze.mp4" type="video/mp4">
-      </video>
-    </figure>
-  </div>
+  <h2>Recursive options on the full maze</h2>
+  <figure id="public-maze-replay" class="full-replay">
+    <video controls playsinline preload="none" poster="day12/artifacts/public-maze.png" aria-label="Full 19¹⁰ × 19¹⁰ maze solution using recursive options">
+      <source src="day12/artifacts/public-maze.mp4" type="video/mp4">
+    </video>
+    <figcaption>The actual crossing, with the policy’s doorway choices, alternative route costs, and consecutive moves at the start and finish.</figcaption>
+  </figure>
+  <figure id="full-maze-replay" class="full-replay" hidden>
+    <video controls playsinline preload="none" data-local-poster="day12/artifacts/full-maze-cover.png" aria-label="Full maze solution using recursive options" hidden>
+      <source data-local-src="day12/artifacts/full-maze.mp4" type="video/mp4">
+    </video>
+  </figure>
 </section>
 
 <section id="results">
@@ -340,6 +335,7 @@ footer { color:var(--muted); font-size:.89rem; padding:.5rem 0; }
 <section id="maze">
   <h2>How we store and navigate the maze</h2>
   <p>Each room type stores two grids. Its <strong>blueprint</strong> gives the child room ID to open at each cell. At the finest zoom we use its <strong>mundane floor</strong>, where each cell is a wall (<code>#</code>) or an open tile (<code>.</code>). A move within that floor succeeds if the neighboring tile is open. A <strong>region</strong> is one placement of a blueprint at a zoom level. The full puzzle uses 36 room types with 19 × 19 grids to describe a maze 19¹⁰ tiles wide.</p>
+  <p>Try the explorer on an original 5⁸ × 5⁸ maze. A tile address stores eight row and column pairs.</p>
   <div id="maze-explorer" hidden>
     <div class="maze-toolbar"><label for="maze-input">Maze</label>
       <select id="maze-input" data-maze="input"></select>
@@ -368,6 +364,15 @@ footer { color:var(--muted); font-size:.89rem; padding:.5rem 0; }
     </div>
   </div>
   <p class="small">Each click supplies a <code>[row, column]</code> pair. Select a floor tile to complete the tensor. With room width <var>b</var> and <var>L</var> levels, the global coordinate is <code>∑ᵢ pᵢ b^(L−1−i)</code> for each axis. A move updates that coordinate, then converts it back to the same base-<var>b</var> pairs.</p>
+  <div id="demo-replay">
+    <h3>Cell-by-cell demo on an original 125 × 125 maze</h3>
+    <figure class="full-replay">
+      <video controls playsinline preload="none" poster="day12/artifacts/demo-replay.png" aria-label="Recursive options crossing a synthetic 125 by 125 maze">
+        <source src="day12/artifacts/demo-replay.mp4" type="video/mp4">
+      </video>
+      <figcaption>The solver crosses the three-level version of the explorer maze in 184 moves.</figcaption>
+    </figure>
+  </div>
 </section>
 
 <section id="neural-input">
@@ -499,8 +504,8 @@ footer { color:var(--muted); font-size:.89rem; padding:.5rem 0; }
     </figure>
     <figure>
       <h3>Failure case · 5⁸ × 5⁸</h3>
-      <video controls playsinline preload="none" data-local-poster="day12/artifacts/replays/tabular-failure.png" aria-label="Tabular Q-learning, failure on 5⁸ × 5⁸" hidden>
-        <source data-local-src="day12/artifacts/replays/tabular-failure.mp4" type="video/mp4">
+      <video controls playsinline preload="none" poster="day12/artifacts/public-replays/tabular-failure.png" aria-label="Tabular Q-learning, failure on 5⁸ × 5⁸">
+        <source src="day12/artifacts/public-replays/tabular-failure.mp4" type="video/mp4">
       </video>
       <figcaption>Seed 11, 1,200 s of training. One successful move. Every remaining action hit a wall.</figcaption>
     </figure>
@@ -529,8 +534,8 @@ footer { color:var(--muted); font-size:.89rem; padding:.5rem 0; }
     </figure>
     <figure>
       <h3>Failure case · 5⁸ × 5⁸</h3>
-      <video controls playsinline preload="none" data-local-poster="day12/artifacts/replays/dqn-failure.png" aria-label="Deep Q-network (DQN), failure on 5⁸ × 5⁸" hidden>
-        <source data-local-src="day12/artifacts/replays/dqn-failure.mp4" type="video/mp4">
+      <video controls playsinline preload="none" poster="day12/artifacts/public-replays/dqn-failure.png" aria-label="Deep Q-network (DQN), failure on 5⁸ × 5⁸">
+        <source src="day12/artifacts/public-replays/dqn-failure.mp4" type="video/mp4">
       </video>
       <figcaption>Seed 42, 600 s of training. The agent moves between the same tiles until the budget runs out.</figcaption>
     </figure>
@@ -559,8 +564,8 @@ footer { color:var(--muted); font-size:.89rem; padding:.5rem 0; }
     </figure>
     <figure>
       <h3>Failure case · 5⁸ × 5⁸</h3>
-      <video controls playsinline preload="none" data-local-poster="day12/artifacts/replays/ppo-failure.png" aria-label="Proximal Policy Optimization (PPO), failure on 5⁸ × 5⁸" hidden>
-        <source data-local-src="day12/artifacts/replays/ppo-failure.mp4" type="video/mp4">
+      <video controls playsinline preload="none" poster="day12/artifacts/public-replays/ppo-failure.png" aria-label="Proximal Policy Optimization (PPO), failure on 5⁸ × 5⁸">
+        <source src="day12/artifacts/public-replays/ppo-failure.mp4" type="video/mp4">
       </video>
       <figcaption>Seed 23, 1,500 s of training. Once blocked, the policy keeps choosing the same direction.</figcaption>
     </figure>
@@ -590,8 +595,8 @@ footer { color:var(--muted); font-size:.89rem; padding:.5rem 0; }
     </figure>
     <figure>
       <h3>Failure case · 5⁸ × 5⁸</h3>
-      <video controls playsinline preload="none" data-local-poster="day12/artifacts/replays/hrl-failure.png" aria-label="Neural doorway policy (hierarchical RL), failure on 5⁸ × 5⁸" hidden>
-        <source data-local-src="day12/artifacts/replays/hrl-failure.mp4" type="video/mp4">
+      <video controls playsinline preload="none" poster="day12/artifacts/public-replays/hrl-failure.png" aria-label="Neural doorway policy (hierarchical RL), failure on 5⁸ × 5⁸">
+        <source src="day12/artifacts/public-replays/hrl-failure.mp4" type="video/mp4">
       </video>
       <figcaption>Seed 23, 225 s of training. The agent can cross doors, then revisits the same rooms.</figcaption>
     </figure>
@@ -649,6 +654,15 @@ footer { color:var(--muted); font-size:.89rem; padding:.5rem 0; }
   <figure><img src="day12/artifacts/benchmark-fb-progress.png" alt="Best eastward progress across five seeds throughout FB training on the 25 and 125 tile mazes" loading="lazy">
     <figcaption>Each point shows the furthest any of the five seeds reached at that checkpoint. On 125 × 125, the best checkpoint with mixed starts reached 54.0% with one global vector and 33.9% with regional vectors.</figcaption>
   </figure>
+  <div class="pair">
+    <figure>
+      <h3>Failure case · 125 × 125</h3>
+      <video controls playsinline preload="none" poster="day12/artifacts/public-replays/fb-failure.png" aria-label="Forward–Backward with mixed starts and global z, failure on 125 × 125">
+        <source src="day12/artifacts/public-replays/fb-failure.mp4" type="video/mp4">
+      </video>
+      <figcaption>Seed 3, 60 s of training, with mixed starts and a global task vector. The greedy policy reaches column 67 and repeats a two-move loop.</figcaption>
+    </figure>
+  </div>
 </section>
 
 
@@ -674,8 +688,8 @@ footer { color:var(--muted); font-size:.89rem; padding:.5rem 0; }
     </figure>
     <figure>
       <h3>Failure case · 5⁸ × 5⁸</h3>
-      <video controls playsinline preload="none" data-local-poster="day12/artifacts/replays/dqn-curriculum-failure.png" aria-label="DQN with curriculum, failure on 5⁸ × 5⁸" hidden>
-        <source data-local-src="day12/artifacts/replays/dqn-curriculum-failure.mp4" type="video/mp4">
+      <video controls playsinline preload="none" poster="day12/artifacts/public-replays/dqn-curriculum-failure.png" aria-label="DQN with curriculum, failure on 5⁸ × 5⁸">
+        <source src="day12/artifacts/public-replays/dqn-curriculum-failure.mp4" type="video/mp4">
       </video>
       <figcaption>Seed 42, 2,700 s of training. The policy repeats a short local route.</figcaption>
     </figure>
@@ -704,8 +718,8 @@ footer { color:var(--muted); font-size:.89rem; padding:.5rem 0; }
     </figure>
     <figure>
       <h3>Failure case · 25 × 25</h3>
-      <video controls playsinline preload="none" data-local-poster="day12/artifacts/replays/ppo-curriculum-failure.png" aria-label="PPO with curriculum, failure on 25 × 25" hidden>
-        <source data-local-src="day12/artifacts/replays/ppo-curriculum-failure.mp4" type="video/mp4">
+      <video controls playsinline preload="none" poster="day12/artifacts/public-replays/ppo-curriculum-failure.png" aria-label="PPO with curriculum, failure on 25 × 25">
+        <source src="day12/artifacts/public-replays/ppo-curriculum-failure.mp4" type="video/mp4">
       </video>
       <figcaption>Seed 42, 900 s of training. The agent crosses half the small maze, then stops gaining ground.</figcaption>
     </figure>
@@ -716,22 +730,20 @@ footer { color:var(--muted); font-size:.89rem; padding:.5rem 0; }
   <h2>How far the cell-by-cell policies reached</h2>
   <figure><img src="day12/artifacts/benchmark-largest-prefix.png" alt="Eastward progress from 0% to 100% during cell-by-cell evaluation on the 19¹⁰ × 19¹⁰ maze" loading="lazy"><figcaption>0% is the west edge and 100% is the east edge.</figcaption></figure>
   <p class="insight"><strong>Local doorway choices still stalled.</strong> Even the best door-by-door run reached only about 3.34 × 10<sup>−9</sup>% of the full maze. At this scale, all the curves sit near 0%.</p>
-  <details><summary>Progress and learning curves</summary>
-    <figure><img src="day12/artifacts/benchmark-best.png" alt="Best checkpoint eastward progress versus cell moves for each maze" loading="lazy"><figcaption>Eastward progress is the largest column index reached divided by the last column index. The entrance is 0% and the east edge is 100%. Recursive routes are sampled from their compact policies.</figcaption></figure>
-    <figure><img src="day12/artifacts/benchmark-success.png" alt="Exit success by training time for all six mazes" loading="lazy"></figure>
-    <figure><img src="day12/artifacts/benchmark-score.png" alt="Normalized greedy score by training time for all six mazes" loading="lazy"></figure>
-    <figure><img src="day12/artifacts/benchmark-training.png" alt="Training episode returns by method and maze" loading="lazy"></figure>
-  </details>
+  <h3>Progress and learning curves</h3>
+  <figure><img src="day12/artifacts/benchmark-best.png" alt="Best checkpoint eastward progress versus cell moves for each maze" loading="lazy"><figcaption>Eastward progress is the largest column index reached divided by the last column index. The entrance is 0% and the east edge is 100%. Recursive routes are sampled from their compact policies.</figcaption></figure>
+  <figure><img src="day12/artifacts/benchmark-success.png" alt="Exit success by training time for all six mazes" loading="lazy"></figure>
+  <figure><img src="day12/artifacts/benchmark-score.png" alt="Normalized greedy score by training time for all six mazes" loading="lazy"></figure>
+  <figure><img src="day12/artifacts/benchmark-training.png" alt="Training episode returns by method and maze" loading="lazy"></figure>
 </section>
 
 <section id="curriculum-comparison">
   <h2>Does curriculum help?</h2>
   <p><strong>No consistent gain.</strong> On 125 × 125, more PPO seeds and fewer DQN seeds reached the exit after curriculum training. Both variants of each method stalled on the four larger mazes.</p>
   <p><strong>Direct and curriculum are separate runs.</strong> Each direct run started from scratch on its target maze. The two curriculum configurations initialized on a smaller maze, spent 225 seconds warming up across smaller mazes, and transferred weights to the target. Each direct and curriculum pair used the same device type.</p>
-  <details><summary>Paired curriculum curves</summary>
-    <figure><img src="day12/artifacts/benchmark-dqn-curriculum.png" alt="DQN direct versus curriculum exit success by end-to-end training time" loading="lazy"></figure>
-    <figure><img src="day12/artifacts/benchmark-ppo-curriculum.png" alt="PPO direct versus curriculum exit success by end-to-end training time" loading="lazy"></figure>
-  </details>
+  <h3>Paired curriculum curves</h3>
+  <figure><img src="day12/artifacts/benchmark-dqn-curriculum.png" alt="DQN direct versus curriculum exit success by end-to-end training time" loading="lazy"></figure>
+  <figure><img src="day12/artifacts/benchmark-ppo-curriculum.png" alt="PPO direct versus curriculum exit success by end-to-end training time" loading="lazy"></figure>
 </section>
 
 <section id="protocol">
@@ -771,7 +783,7 @@ async function startMazeView() {
         source.src = source.dataset.localSrc;
         video.hidden = false;
         if (video.closest("#full-maze-replay")) {
-          document.querySelector("#demo-replay").hidden = true;
+          document.querySelector("#public-maze-replay").hidden = true;
           document.querySelector("#full-maze-replay").hidden = false;
         }
       };
