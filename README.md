@@ -19,4 +19,4 @@ uv run python day12/render_policy_social.py day12/artifacts/full-policy.json --o
 uv run python day12/tests.py
 ```
 
-The input files, saved full-maze policy, and original full-floor replay stay local. The public replay follows the same solved route, and the explorer uses an original 5⁸ × 5⁸ maze.
+The raw input files and saved full-maze policy stay local. The report shows the full solve, and the explorer uses an original 5⁸ × 5⁸ maze.
