@@ -225,3 +225,15 @@ __marimo__/
 # Keep published Day 12 artifacts visible to Git.
 !/day12/artifacts/
 !/day12/artifacts/**
+
+# Keep Advent of Code text, inputs, and input-derived layouts local.
+/day12/problem.md
+/day12/problem.txt
+/day12/puzzle_input.txt
+/day12/small_test_input.txt
+/day12/artifacts/maze-blueprints.js
+/day12/artifacts/full-policy.json
+/day12/artifacts/figures/maze-zoom.png
+/day12/artifacts/full-maze-cover.png
+/day12/artifacts/full-maze.mp4
+/day12/artifacts/replays/

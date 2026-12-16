@@ -387,7 +387,7 @@ def _plot_policy(path, env, policy):
 
 def main():
     parser = argparse.ArgumentParser(description="Learn and compose deterministic recursive room options")
-    parser.add_argument("--map", choices=("sample", "full"), default="full")
+    parser.add_argument("--map", choices=("demo", "sample", "full"), default="full")
     parser.add_argument("--expansions", type=int, default=8)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--plot", action="store_true", help="Save the top-level route and crossing-cost plot")
@@ -395,12 +395,15 @@ def main():
     if args.expansions < 0:
         parser.error("Expansion count must be nonnegative")
 
-    filename = "puzzle_input.txt" if args.map == "full" else "small_test_input.txt"
+    filenames = {"demo": "demo_maze.txt", "sample": "small_test_input.txt", "full": "puzzle_input.txt"}
+    input_path = Path(__file__).with_name(filenames[args.map])
+    if not input_path.is_file():
+        parser.error(f"Missing {input_path.name}. See the README for local benchmark inputs.")
     env = WorkshopEnv(
         nb_expand=args.expansions,
         device="cpu",
         max_step=None,
-        input_path=Path(__file__).with_name(filename),
+        input_path=input_path,
     )
     learner = RecursiveOptions(env)
     started = perf_counter()

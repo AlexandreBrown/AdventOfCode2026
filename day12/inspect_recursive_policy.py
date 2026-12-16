@@ -4,7 +4,6 @@ import argparse
 import json
 from pathlib import Path
 
-from env import WorkshopEnv
 from recursive_options import DIRECTIONS
 
 
@@ -113,9 +112,8 @@ def main():
     parser.add_argument("--step", type=int, required=True, help="One-based primitive move number")
     args = parser.parse_args()
     policy = json.loads(args.policy.read_text())
-    filename = "puzzle_input.txt" if policy["map"] == "full" else "small_test_input.txt"
-    env = WorkshopEnv(nb_expand=policy["expansions"], device="cpu", input_path=Path(__file__).with_name(filename))
-    inspection = PolicyInspection(policy, env.room_size)
+    room_size = len(policy["root_blueprint"])
+    inspection = PolicyInspection(policy, room_size)
     print(json.dumps(inspection.step(args.step), indent=2))
 
 

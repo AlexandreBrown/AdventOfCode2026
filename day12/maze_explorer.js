@@ -8,6 +8,33 @@
   const breadcrumbs = find("breadcrumbs");
   const stack = find("stack");
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const demo = {
+    size: 5,
+    levels: 3,
+    rooms: {
+      T: { blueprint: ["ABBXX", "XJTDX", "AUBKA", "XXBXX", "XXBXX"],
+           floor: ["##.##", "##.##", ".....", "##.##", "##.##"] },
+      A: { blueprint: ["XXXXX", "XXXXX", "AAAAA", "XXXXX", "XXXXX"],
+           floor: ["##.##", "#####", ".....", "#####", "##.##"] },
+      B: { blueprint: ["XXBXX", "XXBXX", "XXBXX", "XXBXX", "XXBXX"],
+           floor: ["##.##", "##.##", ".#.#.", "##.##", "##.##"] },
+      X: { blueprint: ["XXXXX", "XXXXX", "XXXXX", "XXXXX", "XXXXX"],
+           floor: ["##.##", "#####", ".###.", "#####", "##.##"] },
+      U: { blueprint: ["XXBXX", "XXBXX", "AAUXX", "XXXXX", "XXXXX"],
+           floor: ["##.##", "##.##", "...#.", "#####", "##.##"] },
+      J: { blueprint: ["XXXXX", "XXXXX", "XXJAA", "XXBXX", "XXBXX"],
+           floor: ["##.##", "#####", ".#...", "##.##", "##.##"] },
+      D: { blueprint: ["XXXXX", "XXXXX", "AADXX", "XXBXX", "XXBXX"],
+           floor: ["##.##", "#####", "...#.", "##.##", "##.##"] },
+      K: { blueprint: ["XXBXX", "XXBXX", "XXKAA", "XXXXX", "XXXXX"],
+           floor: ["##.##", "##.##", ".#...", "#####", "##.##"] },
+    }
+  };
+  const mazes = typeof mazeBlueprints === "undefined" ? { demo } : mazeBlueprints;
+  const names = { demo: "125 × 125 demo", sample: "125 × 125 sample", full: "19¹⁰ × 19¹⁰ puzzle" };
+  for (const key of Object.keys(mazes)) {
+    select.add(new Option(names[key], key));
+  }
   let path = [];
   let picked = null;
 
@@ -135,7 +162,7 @@
   }
 
   function render() {
-    const data = mazeBlueprints[select.value];
+    const data = mazes[select.value];
     const name = roomAt(data, path);
     const floor = path.length === data.levels - 1;
     find("current-title").textContent = `${name} ${floor ? "floor" : "blueprint"}`;

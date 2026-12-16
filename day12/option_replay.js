@@ -1,5 +1,6 @@
 (() => {
   "use strict";
+  if (typeof mazeBlueprints === "undefined" || !mazeBlueprints.full) return;
   const replay = document.querySelector("#option-replay");
   const part = (key) => replay.querySelector(`[data-option="${key}"]`);
 
